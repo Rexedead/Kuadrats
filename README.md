@@ -1,5 +1,12 @@
 # Kuadrats
 
+<table>
+  <tr>
+    <td><img src="/docs/1.png" alt="Settings screen 1" width="120" /></td>
+    <td><img src="/docs/2.png" alt="Settings screen 2" width="120" /></td>
+  </tr>
+</table>
+
 A Hammerhead Karoo 2 / Karoo 3 map-layer extension that shows the [Squadrats](https://squadrats.com) grid on the ride map and marks the squares you collect during a ride.
 
 ## Features
