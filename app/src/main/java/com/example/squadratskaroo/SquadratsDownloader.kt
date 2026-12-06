@@ -94,8 +94,10 @@ object SquadratsDownloader {
                 is String -> if (node.startsWith("http://") || node.startsWith("https://")) urls += node
             }
         }
-        runCatching {
+        try {
             walk(if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed))
+        } catch (_: org.json.JSONException) {
+            // Not JSON: fall through to the string-literal check below.
         }
         if (urls.isEmpty() && trimmed.startsWith("\"")) {
             // JSON string literal containing the URL.
