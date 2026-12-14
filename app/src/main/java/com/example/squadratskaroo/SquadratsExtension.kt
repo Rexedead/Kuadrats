@@ -65,9 +65,19 @@ class SquadratsExtension : KarooExtension("squadrats-karoo", "0.1.0") {
             SettingsStore.dataPrefs(this).unregisterOnSharedPreferenceChangeListener(cacheListener)
             consumerId?.let { karoo.removeConsumer(it) }
             karoo.disconnect()
-            worker.shutdownNow()
+            // Queued tasks see `cancelled` and skip; this last one removes our lines from the map.
+            worker.execute {
+                try {
+                    controller.hideAll()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Map layer cleanup error", e)
+                }
+            }
+            worker.shutdown()
         }
 
+        // Karoo keeps polylines of a previous layer instance: remove them before drawing.
+        post { controller.hideStale() }
         post { controller.reloadTiles() }
         karoo.connect { connected ->
             if (connected && !cancelled.get() && consumerId == null) {
@@ -199,12 +209,20 @@ private class MapController(
             bigRenderer.render(next, position, bigStyle, collectedSquadrats, rideSquadrats)
         }
 
-        visible.keys.filter { next[it] != visible[it] }.forEach { id ->
+        val stale = visible.keys.filter { next[it] != visible[it] }
+        val removed = stale.isNotEmpty()
+        stale.forEach { id ->
             emitter.onNext(HidePolyline(id))
             visible.remove(id)
         }
+        var shown = false
         next.forEach { (id, segment) ->
             if (id !in visible) {
+                if (!shown) {
+                    // Record ids before showing them, so a killed layer can't leave unknown lines behind.
+                    saveShownIds(visible.keys + next.keys)
+                    shown = true
+                }
                 emitter.onNext(
                     ShowPolyline(
                         id = id,
@@ -216,5 +234,36 @@ private class MapController(
                 visible[id] = segment
             }
         }
+        if (!shown && removed) saveShownIds(visible.keys)
+    }
+
+    /** Hides every line this layer currently shows (the id file is kept as a fallback). */
+    fun hideAll() {
+        visible.keys.forEach { emitter.onNext(HidePolyline(it)) }
+        visible.clear()
+    }
+
+    /** Hides lines recorded by a previous instance of the layer, which Karoo may still display. */
+    fun hideStale() {
+        if (!shownFile.exists()) return
+        shownFile.readLines(Charsets.UTF_8).forEach { id ->
+            if (id.isNotBlank()) emitter.onNext(HidePolyline(id))
+        }
+        shownFile.delete()
+    }
+
+    private val shownFile = File(context.filesDir, SHOWN_IDS_FILE)
+
+    private fun saveShownIds(ids: Collection<String>) {
+        val tmp = File(context.filesDir, "$SHOWN_IDS_FILE.tmp")
+        tmp.writeText(ids.joinToString("\n"), Charsets.UTF_8)
+        if (!tmp.renameTo(shownFile)) {
+            shownFile.delete()
+            tmp.renameTo(shownFile)
+        }
+    }
+
+    private companion object {
+        const val SHOWN_IDS_FILE = "shown_polylines.txt"
     }
 }
